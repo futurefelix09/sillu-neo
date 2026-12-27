@@ -1,0 +1,78 @@
+# The small processor's program. hardware/riscv.py turns it into numbers.
+# Names in CAPITALS are filled in by hardware/soc.py to match the AI model.
+
+    li s0, 0x20000000        # AI engine memory
+    li s1, 0x30000000        # AI engine start and result
+    li s2, 0x40000000        # serial port
+
+new_picture:
+    li t0, 0x20000000
+    li t1, PICTURE_WORDS
+next_word:                   # collect 4 pixels into one 32-bit word
+    li t2, 0
+    li t3, 0
+next_pixel:
+    lw t4, 0(s2)             # rests here until a pixel arrives
+    sll t4, t4, t2
+    or t3, t3, t4
+    addi t2, t2, 8
+    li t5, 32
+    bne t2, t5, next_pixel
+    sw t3, 0(t0)
+    addi t0, t0, 4
+    addi t1, t1, -1
+    bne t1, zero, next_word
+
+    lw t1, 4(s2)             # was part of the picture lost?
+    bne t1, zero, problem
+
+    sw s1, 0(s1)             # start the AI engine
+    lw t1, 0(s1)             # rests here until it has finished
+    andi t1, t1, 2
+    bne t1, zero, problem
+
+    li t0, SCORES            # find the two biggest scores
+    lw a0, 0(t0)             # best score so far
+    li a1, 0                 # and its number
+    li a2, -0x80000000       # second best score
+    li t1, 1
+next_score:
+    addi t0, t0, 4
+    lw t2, 0(t0)
+    bge a0, t2, not_best
+    addi a2, a0, 0
+    addi a0, t2, 0
+    addi a1, t1, 0
+    j score_done
+not_best:
+    bge a2, t2, score_done
+    addi a2, t2, 0
+score_done:
+    addi t1, t1, 1
+    li t3, ANSWERS
+    blt t1, t3, next_score
+
+    li t3, UNSURE            # too close to call? then say "?", not a guess
+    add a2, a2, t3
+    bge a0, a2, sure
+    li a1, 63                # "?"
+    j answer
+sure:                        # turn it into a text character
+    li t3, 10
+    blt a1, t3, digit
+    addi a1, a1, 39          # after "9" come "a" to "z"
+digit:
+    addi a1, a1, 48
+answer:
+    jal ra, send
+    j new_picture
+
+problem:                     # say "E" for error, then stop
+    li a1, 69
+    jal ra, send
+stop:
+    j stop
+
+send:
+    sw a1, 0(s2)             # rests here until the last byte has gone
+    jalr zero, 0(ra)

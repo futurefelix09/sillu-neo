@@ -1,0 +1,14 @@
+# Big downloads and tools. The README says how to get them.
+/data/
+/tools/
+
+# Your own data and trained chips stay private. Delete these two lines to share them.
+/my_data/
+/my_chips/
+
+# Made by the programs
+/hardware/build/
+/.tmp/
+/.pip-cache/
+__pycache__/
+*.pyc

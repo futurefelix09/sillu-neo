@@ -1,0 +1,142 @@
+# The small processor's program for a whole water meter. It gets one picture per
+# wheel, from right to left. After each wheel it sends ".", which means "next
+# please". After the last picture it sends the whole number, such as 04827.
+# meter/number.py explains the rule, and does exactly the same.
+# Names in CAPITALS are filled in by hardware/soc.py to match the AI model.
+
+    li s0, 0x20000000        # AI engine memory
+    li s1, 0x30000000        # AI engine start and result
+    li s2, 0x40000000        # serial port
+    li s4, NUMBER            # where the next digit is kept
+
+new_picture:
+    li t0, 0x20000000
+    li t1, PICTURE_WORDS
+next_word:                   # collect 4 pixels into one 32-bit word
+    li t2, 0
+    li t3, 0
+next_pixel:
+    lw t4, 0(s2)             # rests here until a pixel arrives
+    sll t4, t4, t2
+    or t3, t3, t4
+    addi t2, t2, 8
+    li t5, 32
+    bne t2, t5, next_pixel
+    sw t3, 0(t0)
+    addi t0, t0, 4
+    addi t1, t1, -1
+    bne t1, zero, next_word
+
+    lw t1, 4(s2)             # was part of the picture lost?
+    bne t1, zero, problem
+
+    sw s1, 0(s1)             # start the AI engine
+    lw t1, 0(s1)             # rests here until it has finished
+    andi t1, t1, 2
+    bne t1, zero, problem
+
+    li t0, NUMBER            # is this the last wheel of the meter?
+    bne s4, t0, turn_known   # no: s3 already says how far this wheel has turned
+
+    li s3, 2                 # yes: find the two digits it is between
+    jal ra, best_digit
+    slli t0, a1, 2           # how far does the first lead the next one?
+    li t1, SCORES
+    add t0, t0, t1
+    lw t2, 0(t0)
+    li t3, 9
+    bne a1, t3, not_nine     # after 9 comes 0
+    addi t0, t1, -4
+not_nine:
+    lw t3, 4(t0)
+    sub t2, t2, t3
+    li s3, 0                 # turn that into quarters
+    li t3, LIMIT_0
+    bge t2, t3, turn_known
+    li s3, 1
+    li t3, LIMIT_1
+    bge t2, t3, turn_known
+    li s3, 2
+    li t3, LIMIT_2
+    bge t2, t3, turn_known
+    li s3, 3
+    li t3, LIMIT_3
+    bge t2, t3, turn_known
+    li s3, 0                 # it has arrived at the next digit
+
+turn_known:
+    jal ra, best_digit
+    li t0, 9                 # only a wheel at 9 turns the next wheel
+    beq a1, t0, keep_turn
+    li s3, 0
+keep_turn:
+    addi a1, a1, 48          # turn it into a text character, "0" to "9"
+    li t3, UNSURE            # too close to call? then "?", not a guess
+    add a2, a2, t3
+    bge a0, a2, sure
+    li a1, 63
+sure:
+    sw a1, 0(s4)
+    addi s4, s4, 4
+    li t0, NUMBER_END
+    beq s4, t0, send_number
+    li a1, 46                # "." means: next picture, please
+    jal ra, send
+    j new_picture
+
+send_number:                 # the wheel on the left was the last to arrive
+    addi s4, s4, -4
+    lw a1, 0(s4)
+    jal ra, send
+    li t0, NUMBER
+    bne s4, t0, send_number
+    j new_picture
+
+best_digit:                  # s3 = quarters turned. Gives a1 = digit, a0 and a2 = best two fits
+    li t0, SCORES
+    li a0, -0x80000000
+    li a2, -0x80000000
+    li t1, 0
+    lw t2, 0(t0)             # the score of this digit
+next_score:
+    addi t0, t0, 4
+    li t3, 9
+    bne t1, t3, not_last
+    li t0, SCORES            # after 9 comes 0
+not_last:
+    lw t3, 0(t0)             # the score of the digit after it
+    slli t4, t2, 2           # fit = 4 x this + quarters x (next - this)
+    sub t5, t3, t2
+    andi a3, s3, 1
+    beq a3, zero, no_single
+    add t4, t4, t5
+no_single:
+    andi a3, s3, 2
+    beq a3, zero, no_double
+    slli t5, t5, 1
+    add t4, t4, t5
+no_double:
+    bge a0, t4, not_best
+    addi a2, a0, 0
+    addi a0, t4, 0
+    addi a1, t1, 0
+    j score_done
+not_best:
+    bge a2, t4, score_done
+    addi a2, t4, 0
+score_done:
+    addi t2, t3, 0
+    addi t1, t1, 1
+    li t3, 10
+    blt t1, t3, next_score
+    jalr zero, 0(ra)
+
+problem:                     # say "E" for error, then stop
+    li a1, 69
+    jal ra, send
+stop:
+    j stop
+
+send:
+    sw a1, 0(s2)             # rests here until the last byte has gone
+    jalr zero, 0(ra)

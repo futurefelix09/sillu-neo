@@ -1,0 +1,36 @@
+# Multiply two 8x8 matrices on a 4x4 grid.
+#
+# Memory:  A at 0 (64 bytes), B at 64 (64 bytes), answer at 128 (256 bytes)
+# One row of A or B is 8 bytes. One row of the answer is 32 bytes.
+
+SET r1, 0            # where to read A
+SET r2, 64           # where to read B
+SET r3, 128          # where to write the answer
+SET r4, 2            # 2 rows of blocks in the answer
+
+next_row:
+SET r5, 2            # 2 blocks in each row
+
+next_block:
+SET r6, 2            # each answer block needs 2 multiplies
+
+next_multiply:
+LOADA r1, 8
+LOADB r2, 8
+MUL
+ADD r1, 4            # next block of A: 4 to the right
+ADD r2, 32           # next block of B: 4 rows down
+LOOP r6, next_multiply
+
+SAVE r3, 32
+ADD r3, 16           # next answer block: 4 numbers of 4 bytes
+ADD r1, -8           # back to the start of this row of A
+ADD r2, -60          # back to the top of B, 4 columns to the right
+LOOP r5, next_block
+
+ADD r1, 32           # next 4 rows of A
+ADD r2, -8           # back to the start of B
+ADD r3, 96           # next 4 rows of the answer
+LOOP r4, next_row
+
+STOP
