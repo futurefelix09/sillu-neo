@@ -12,8 +12,10 @@ stories it brings the weights only once, and its four teams use them at the same
 import sys
 import time
 
+import numpy as np
+
 from hardware.story_t2 import LAST_MARK, StoryT2
-from stories.files import WordPieces, load_model
+from stories.files import GROUPS, WordPieces, load_model
 from stories.quality import test_stories
 
 MOST = 120                                  # word pieces, up to 255
@@ -28,7 +30,8 @@ def letters():
 def story_chip(**more):
     model = load_model()
     pieces, raw = letters()
-    return StoryT2(model, raw, test_stories(model)[8:], **more), pieces
+    groups = {k: v if v.ndim else v.item() for k, v in np.load(GROUPS).items()}
+    return StoryT2(model, raw, test_stories(model)[8:], **{"groups": groups, **more}), pieces
 
 
 if __name__ == "__main__":

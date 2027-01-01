@@ -37,7 +37,10 @@ class SleepTests(unittest.TestCase):
         chip, pieces = story_chip(name="sleep_test")
         result = count(chip, chip._request([pieces.encode("Once")], 30, [1]), 400000, 300000, 1)
         self.assertGreater(result.changed["engine.team"], 100)              # it really writes
-        self.assertLess(result.clocked["engine.team"], 1100)                # all four: about 3000
+        self.assertEqual(sorted(result.teams), [0, 1, 2, 3])
+        self.assertGreater(result.teams[0], 500)
+        for team in (1, 2, 3):                                              # of 3,528 bits
+            self.assertLess(result.teams[team], 20, team)
         for part in ("drawing", "drawing.the_painter", "drawing.the_mover", "monitor"):
             self.assertLess(result.clocked[part], 10, part)
 

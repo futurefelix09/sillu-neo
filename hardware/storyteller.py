@@ -8,13 +8,18 @@ opening has, and these words as numbers of 2 bytes. For each new word the chip a
 that there was a problem.
 
 The AI engine does the thinking: each of its teams reads one story. This program gives them one word
-after the other, picks one of the best 8 next words, and looks up its letters in the big RAM. Names in
+after the other, picks one of the best 8 next words, and looks up its letters in the big RAM. If the
+dictionary is in groups (chip/groups.py), the engine first runs until it knows how good the best word of
+each group may be. This program chooses the groups, and then the engine scores only their words. Names in
 capitals are filled in by hardware/story_t2.py.
 """
 luck = [1] * 4
 count = [0] * 4                             # words in each opening
 writing = [0] * 4                           # is this story still going on?
 now = [0] * 4                               # the word that each team reads next
+lowest = [0] * 4                            # for each story: a group with fewer points is not promising
+top = [0] * 4
+looked = [0] * 96                           # the groups that were scored for this word
 
 
 def clear_story():
@@ -78,9 +83,67 @@ def pick(story, best):
     i = 0
     while chances[i] <= goal:
         i += 1
-    return RAM[KNOWN + AI[best + 8 + i]]
+    place = AI[best + 8 + i]
+    if GROUPS:
+        place = (looked[place >> 6] << 6) + (place & 63)
+    return RAM[KNOWN + place]
 
 
+def best_group(story):
+    """The points of the best group, without those that are always scored."""
+    at = story * TEAM_SIZE + TOTALS
+    best = AI[at + ALWAYS]
+    for i in range(at + ALWAYS + 1, at + GROUPS):
+        if AI[i] > best:
+            best = AI[i]
+    return best
+
+
+def choose_groups(stories):
+    """The same as promising() in chip/groups.py. Returns how many, and "looked" says which."""
+    margin = MARGIN
+    chosen = MOST_GROUPS + 1
+    while chosen > MOST_GROUPS:             # too many: be stricter
+        for story in range(stories):
+            lowest[story] = top[story] - margin
+        margin -= (margin >> 2) + 1
+        for i in range(ALWAYS):
+            looked[i] = i
+        chosen = ALWAYS
+        for i in range(ALWAYS, GROUPS):
+            at = TOTALS + i
+            story = 0
+            while story < stories:
+                if picking[story] and AI[at] >= lowest[story]:
+                    if chosen < MOST_GROUPS:
+                        looked[chosen] = i
+                    chosen += 1
+                    story = stories
+                at += TEAM_SIZE
+                story += 1
+    return chosen
+
+
+def score_groups(stories):
+    """Change the program of the AI engine, and let it score the words of the promising groups."""
+    for story in range(stories):
+        if picking[story]:
+            top[story] = best_group(story)
+    many = choose_groups(stories)
+    at = GROUPS_AT + 3 * (MOST_GROUPS - many)
+    COMMANDS[3] = SET_RUN + 2
+    COMMANDS[4] = JUMP + at
+    for i in range(many):
+        COMMANDS[at] = SET_GROUP + looked[i] * GROUP_PIECES
+        at += 3
+    COMMANDS[BEST_AT] = FIND_BEST + (many << 4)
+    start_teams(stories - 1)
+    problem = wait_for_ai() & 2
+    COMMANDS[3] = SET_RUN + 1
+    return problem
+
+
+picking = [0] * 4                           # does this story need a new word?
 chances = [0] * 8
 
 
@@ -139,6 +202,15 @@ def main():
             start_teams(stories - 1)
             position += 1
             problem = wait_for_ai() & 2
+            if GROUPS and problem == 0:
+                wanted = 0
+                for story in range(stories):
+                    picking[story] = 0
+                    if writing[story] and position >= count[story]:
+                        picking[story] = 1
+                        wanted = 1
+                if wanted:
+                    problem = score_groups(stories)
             for story in range(stories):
                 if writing[story] and problem == 0:
                     go_on(story, position)

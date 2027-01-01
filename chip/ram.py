@@ -1,8 +1,9 @@
 """The big RAM of Sillu Neo, in its own chip next to ours: up to 2 GB.
 
-It behaves like one channel of LPDDR4, the RAM of many phones. That matters for speed:
+It behaves like an LPDDR4 chip, the RAM of many phones. That matters for speed:
 
-    speed     6.4 GB can move in a second
+    speed     such a chip has two lanes ("channels"), and 6.4 GB can move on each in a second.
+              Rows take turns: even ones are on the first lane, and odd ones on the other
     waiting   an answer comes 100 ns after the question. But new questions can be asked
               while the old ones are still on their way
     resting   every 3.9 us it takes no questions for 280 ns, to refresh what it stores
@@ -12,7 +13,7 @@ are not part of this project. hardware/test_ram.v and turbo_t2.cs do exactly the
 """
 import numpy as np
 
-SPEED, WAIT, EVERY, REST = 6400, 100, 3900, 280      # million bytes a second, then nanoseconds
+SPEED, WAIT, EVERY, REST = 6400, 100, 3900, 280      # million bytes a second on each lane, then nanoseconds
 MOST = 2048                                          # megabytes
 PIECE = 128                                          # FETCH copies pieces of so many bytes
 CHUNK = 1 << 20
@@ -64,8 +65,8 @@ class Wires:
         mhz, self.wait, self.every, self.rest = times(ram.mhz)
         # Each tick allows SPEED / mhz bytes more. Counted in parts of a byte, to stay exact.
         self.cost = row * mhz
-        self.most = self.cost + SPEED
-        self.may, self.now = self.most, 0       # what may be asked now; ticks so far
+        self.most = 2 * self.cost + SPEED       # a lane can keep one question waiting
+        self.may, self.now = [self.most] * 2, 0 # what each lane may still bring now; ticks so far
         self.asked = None                       # the question on the wires
         self.coming = []                        # [(tick, row of the RAM)]
 
@@ -73,7 +74,7 @@ class Wires:
         """question: which row to ask next, or None. (row, 0) or (row, 1) asks only for the first
         or second half of a row, which costs half. Returns (was it taken, what arrived or None)."""
         self.now += 1
-        ready = self.now % self.every >= self.rest and self.may >= self.cost
+        ready = self.now % self.every >= self.rest and min(self.may) >= self.cost
         arrived = None
         if self.coming and self.coming[0][0] == self.now:
             row, half = self.coming.pop(0)[1]
@@ -83,8 +84,8 @@ class Wires:
         free = self.asked is None or ready
         if self.asked is not None and ready:
             self.coming.append((self.now + self.wait, self.asked))
-            self.may -= self.cost if self.asked[1] is None else self.cost // 2
-        self.may = min(self.may + SPEED, self.most)
+            self.may[self.asked[0] & 1] -= self.cost if self.asked[1] is None else self.cost // 2
+        self.may = [min(may + SPEED, self.most) for may in self.may]
         if free:
             self.asked = question if question is None or isinstance(question, tuple) else (question, None)
         return free and question is not None, arrived

@@ -1,4 +1,4 @@
-// A RAM chip (simulation only), one channel of LPDDR4. chip/ram.py explains the numbers. To
+// A RAM chip (simulation only), LPDDR4 with its two lanes. chip/ram.py explains the numbers. To
 // save room it only has WORDS words, from the address BASE on.
 `timescale 1ns / 1ps
 module test_ram #(
@@ -11,19 +11,19 @@ module test_ram #(
     output reg          ready, answer, answer_mine,
     output reg  [511:0] in
 );
-    localparam SPEED = 6400, COST = ROW * MHZ, MOST = COST + SPEED;    // parts of a byte
+    localparam SPEED = 6400, COST = ROW * MHZ, MOST = 2 * COST + SPEED;    // parts of a byte
     reg [31:0] words [0:WORDS-1];
     reg [511:0] rows [0:1023];             // answers on their way
     reg         whose [0:1023];
     integer     when [0:1023];
-    integer now, may, first, last, place, k;
+    integer now, may_0, may_1, first, last, place, k;
     always @(negedge clk)
         if (reset) begin
-            {now, may, first, last} = {32'd0, MOST, 32'd0, 32'd0};
+            {now, may_0, may_1, first, last} = {32'd0, MOST, MOST, 32'd0, 32'd0};
             {ready, answer} = 2'b00;
         end else begin
             now = now + 1;
-            ready = now % EVERY >= REST && may >= COST;
+            ready = now % EVERY >= REST && may_0 >= COST && may_1 >= COST;
             answer = first != last && when[first % 1024] == now;
             in = {512{1'bx}};
             answer_mine = 1'bx;
@@ -47,8 +47,10 @@ module test_ram #(
                     when[last % 1024] = now + WAIT;
                     last = last + 1;
                 end
-                may = may - (half ? COST / 2 : COST);
+                if (at[$clog2(ROW)]) may_1 = may_1 - (half ? COST / 2 : COST);      // rows take turns
+                else may_0 = may_0 - (half ? COST / 2 : COST);
             end
-            may = may + SPEED > MOST ? MOST : may + SPEED;
+            may_0 = may_0 + SPEED > MOST ? MOST : may_0 + SPEED;
+            may_1 = may_1 + SPEED > MOST ? MOST : may_1 + SPEED;
         end
 endmodule

@@ -8,15 +8,20 @@ the next word, and the processor only picks one. Three things make that quick:
                              the ring of the FLOW. So the same 64 multipliers look back at it
     only words that count    the model never saw many of its words in training. Their numbers are
                              all alike, so nobody needs their scores
+    words in groups          a guide says which groups of words are promising now, and only their
+                             scores are counted (see groups.py)
 
 StoryWriter.scores() does only the arithmetic, for many stories at once. step() runs the program
 in the simulated engine. Both must give exactly the same.
 """
+from dataclasses import fields, replace
+
 import numpy as np
 
 from . import helper
 from .engine import Engine, assemble
 from .flow import BLOCK, RING, flow_bytes
+from .groups import GROUP, promising
 from .helper import KEPT, STORY, byte, fitting, glow, one_over, shares, shrink, turn
 from .language import turning_table
 from .ram import PIECE
@@ -25,6 +30,7 @@ X = 12                         # x is counted in steps of 1 / 2^12
 ARROW = 128                    # NORM makes arrows of this length
 EXTRA = 4                      # more bits for numbers that will be turned
 ANGLE = 14                     # cos and sin are counted in steps of 1 / 2^14
+MOST_GROUPS = 96               # of words, for all stories together
 GLOW_STEP = 11                 # and the numbers of GLOW in steps of 1 / 2^11
 
 
@@ -61,11 +67,13 @@ def words_that_count(words):
 
 class StoryWriter:
     """model: a LanguageModel. examples: stories (rows of word numbers), to see how big the
-    numbers get. all_words: also give scores to words that the model never saw."""
+    numbers get. all_words: also give scores to words that the model never saw. groups: from
+    make_groups(), and then "margin" says how many of them are promising."""
 
     together, in_ram = 16, True             # it only runs on Sillu Neo at its full size
 
-    def __init__(self, model, examples, all_words=False):
+    def __init__(self, model, examples, all_words=False, groups=None):
+        self.groups, self.margin = groups, 0
         self.dim, self.heads = model.words.shape[1], model.heads
         self.head = self.dim // self.heads
         self.hidden = len(model.layers[0]["w1"])
@@ -73,6 +81,10 @@ class StoryWriter:
         if self.dim % 16 or self.head % 16 or self.hidden % 16:
             raise ValueError("the model's sizes must be multiples of 16")
         self.known = np.arange(len(model.words)) if all_words else words_that_count(model.words)
+        if groups:
+            if sorted(groups["order"]) != list(range(len(self.known))):
+                raise ValueError("these groups belong to another model")
+            self.known = self.known[groups["order"]]
         self.numbers = np.rint(model.words * 2**X).astype(np.int16)                 # each word as x
         self.angles = np.rint(turning_table(self.head, self.max_words) * 2**ANGLE).astype(np.int16)
 
@@ -175,7 +187,8 @@ class StoryWriter:
         return self._multiply(self._arrow(x), self.words)
 
     def story(self):
-        """A new story for the arithmetic only: a function that takes the next word and gives all scores."""
+        """A new story for the arithmetic only: a function that takes the next word and gives all scores.
+        Afterwards its "guide" is what the guide says about each group."""
         words, keys, values = 0, [], []
 
         def read(word):
@@ -202,8 +215,22 @@ class StoryWriter:
                 less = fitting(product)
                 x = self._grow(x, self._multiply(byte(shrink(product, less)), w["w2"]), scales["forward"], less)
             words += 1
-            return self._multiply(self._arrow(x[None])[0], self.words)
+            last = self._arrow(x[None])[0]
+            if self.groups:
+                read.guide = self._multiply(last, self.groups["guide"]) + self.groups["biases"]
+            return self._multiply(last, self.words)
         return read
+
+    def best(self, scores, guides, most=MOST_GROUPS):
+        """scores, guides: a row for each story that needs a word now. Returns for each of them (its
+        best next words as places in "known", their scores), from the promising groups of all."""
+        if self.groups:
+            places = (promising(guides, self.groups["always"], self.margin, most)[:, None] * GROUP + np.arange(GROUP)).reshape(-1)
+            places = places[places < len(self.known)]
+        else:
+            places = np.arange(len(self.known))
+        orders = [np.argsort(-row[places], kind="stable")[:KEPT] for row in scores]
+        return [(places[o], row[places][o]) for o, row in zip(orders, scores)]
 
     def real_scores(self, whole, vocabulary=None):
         """The same as decimals. vocabulary: for so many words, those that do not count get -100."""
@@ -231,10 +258,10 @@ class StoryWriter:
             place, at = at, at + _up(len(numbers), PIECE)
             return place
 
-        def flow(weights, low=0):
+        def flow(weights, low=0, biases=0):
             """Weights for a FLOW: a row for each answer. low: for answers that are not real."""
             answers, extra = len(weights), -len(weights) % BLOCK
-            biases = np.pad(np.zeros(answers, np.int64), (0, extra), constant_values=low)
+            biases = np.pad(np.zeros(answers, np.int64) + biases, (0, extra), constant_values=low)
             return store(flow_bytes(np.pad(weights, ((0, extra), (0, 0))).T, biases, 0)) // PIECE, answers + extra
 
         # The memory with numbers. Everything has its own place.
@@ -252,11 +279,15 @@ class StoryWriter:
         TOTALS = reserve(4 * max(big, wide, _up(dim, BLOCK)))
         FORWARD = reserve(hidden)
         together = min(_up(len(self.known), BLOCK), 24 * BLOCK)
+        if self.groups:                     # room for the guide, and for the groups it likes
+            many = len(self.groups["guide"])
+            self.most_groups = min(many, MOST_GROUPS)
+            together = max(_up(many, BLOCK), self.most_groups * BLOCK)
         if used < TOTALS + 4 * together:
             reserve(TOTALS + 4 * together - used)
         if used > memory_bytes:
             raise ValueError(f"this model needs {used} bytes for numbers, there are {memory_bytes}")
-        self.places = {"X": X_AT, "ANGLES": ANGLES, "BEST": BEST}
+        self.places = {"X": X_AT, "ANGLES": ANGLES, "BEST": BEST, "TOTALS": TOTALS}
 
         # The story lies behind the ring of the FLOWs: for each head its keys, then its values.
         key_bytes = 64 * (STORY // 16) * (1 + head // 4)
@@ -332,6 +363,24 @@ class StoryWriter:
 
         text.append("# Score the next words, and keep the best")
         arrow()
+        if self.groups:
+            multiply_guide, answers = flow(self.groups["guide"], -2**30, self.groups["biases"])
+            text += [go(multiply_guide), f"SET r1, {ARROWS}", f"SET r3, {TOTALS}", f"FLOW 4, {dim}, {answers}", "STOP"]
+            # The second run: the processor writes which groups (r0), and where to begin.
+            self.first_group = flow(self.words, -2**30)[0]
+            self.group_pieces = (4 + dim) * BLOCK // PIECE
+            if self.first_group + len(self.groups["guide"]) * self.group_pieces > 1 << 23:
+                raise ValueError("the groups lie too far back in the RAM")
+            text.append("groups:")
+            for _ in range(self.most_groups):
+                text += ["SET r0, 0", f"FLOW 4, {dim}, {GROUP}", f"ADD r3, {4 * GROUP}"]
+            text += [f"SET r1, {TOTALS}", f"SET r3, {BEST}", f"VEC BEST, {GROUP}, first", "STOP"]
+            self._finish(["SET r5, 0        # which word of the story: the processor changes this",
+                          f"SET r1, {ARROWS}", f"SET r3, {TOTALS}", "SET r6, 1        # 2 for the second run",
+                          "LOOP r6, groups"] + text, memory_bytes, teams, weight_bytes, ram, at)
+            lines = len(self.program)
+            self.groups_at, self.best_at = lines - 4 - 3 * self.most_groups, lines - 2
+            return
         piece, answers = flow(self.words, -2**30)
         block = (4 + dim) * BLOCK // PIECE
         text.append(go(piece))
@@ -346,15 +395,27 @@ class StoryWriter:
             text += [f"SET r6, {whole - 1}", "words:", *some(together), "LOOP r6, words"]
         if rest:
             text += some(rest)
-        self.text = "\n".join(["SET r5, 0        # which word of the story: the processor changes this", *text, "STOP"])
+        self._finish(["SET r5, 0        # which word of the story: the processor changes this", *text, "STOP"],
+                     memory_bytes, teams, weight_bytes, ram, at)
+
+    def _finish(self, text, memory_bytes, teams, weight_bytes, ram, at):
+        self.text = "\n".join(text)
         self.program = assemble(self.text, 16)
         self.ram, self.ram_end = ram, at
         self.machine = Engine(memory_bytes, np.zeros(teams * weight_bytes, np.uint8), 16, ram, teams)
 
-    def step(self, word, position):
+    def look_in(self, groups):
+        """Change the program for its second run: only these groups of words."""
+        begin = self.groups_at + 3 * (self.most_groups - len(groups))
+        self.program[3], self.program[4] = assemble(f"SET r6, 2\nLOOP r6, {begin}", 16)
+        for i, group in enumerate(groups):
+            self.program[begin + 3 * i] = assemble(f"SET r0, {self.first_group + int(group) * self.group_pieces}", 16)[0]
+        self.program[self.best_at] = assemble(f"VEC BEST, {GROUP * len(groups)}, first", 16)[0]
+
+    def step(self, word, position, picking=None):
         """One word in the simulated engine. Returns (its best next words, their whole scores, a Report).
         The words are places in "known". word: or a list with a word for each story. Then the best
-        words and scores have a row for each story."""
+        words and scores have a row for each story. picking: which stories need a next word (or all)."""
         together, words = np.ndim(word) > 0, np.atleast_1d(word)
         self.machine.working = len(words)
         self.program[0] = assemble(f"SET r5, {position}", 16)[0]
@@ -363,7 +424,20 @@ class StoryWriter:
             self.machine.write(start + self.places["X"], self.numbers[one].astype(np.int32))
             self.machine.write(start + self.places["ANGLES"], self.angles[position])
         report = self.machine.run(self.program)
+        groups = None
+        if self.groups:
+            guides = [self.machine.read(start + self.places["TOTALS"], (len(self.groups["guide"]),))
+                      for i, start in enumerate(starts) if picking is None or picking[i]]
+            groups = promising(guides, self.groups["always"], self.margin, self.most_groups) if guides else []
+            if guides:
+                self.look_in(groups)
+                more = self.machine.run(self.program)
+                report = replace(report, **{f.name: getattr(report, f.name) + getattr(more, f.name) for f in fields(report)
+                                            if f.name != "grid_size"})
+                self.program[3] = assemble("SET r6, 1", 16)[0]
         best = np.stack([self.machine.read(start + self.places["BEST"], (2, KEPT)) for start in starts])
+        if groups is not None and len(groups):      # places among these groups -> places among all words
+            best[:, 1] = np.asarray(groups)[best[:, 1] // GROUP] * GROUP + best[:, 1] % GROUP
         if not together:
             best = best[0]
         return best[..., 1, :].copy(), best[..., 0, :].copy(), report

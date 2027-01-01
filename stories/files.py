@@ -11,6 +11,7 @@ import numpy as np
 
 from chip.language import LanguageModel
 
+GROUPS = Path(__file__).parent / "groups.npz"             # made by train_groups.py
 FOLDER = Path(__file__).parent.parent / "data" / "stories"
 FILES = {  # name: (where from, sha256 fingerprint)
     "stories15M.bin": (

@@ -145,7 +145,8 @@ def part_of(name):
 
 def count(board, sent, first, ticks, stories=0, files=T2_DESIGN):
     """Run this chip, and count from tick "first". Returns something with, for an average tick:
-        clocked, changed: {part: bits}      bits: {part: how many it has}      switches: how many"""
+        clocked, changed: {part: bits}      bits: {part: how many it has}      switches: how many
+        teams: {number: clocked bits of this AI team}"""
     program, (switches, registers) = build(board.settings, files)
     with tempfile.TemporaryDirectory(dir=board.folder) as folder:
         here, counts = Path(folder).relative_to(PROJECT).as_posix(), Path(folder) / "counts.txt"
@@ -158,14 +159,17 @@ def count(board, sent, first, ticks, stories=0, files=T2_DESIGN):
             raise RuntimeError("it stopped too early: " + (result.stdout + result.stderr)[-500:])
         on, flips = (list(map(int, line.split())) for line in counts.read_text().splitlines())
     clocked, changed, bits, places = defaultdict(float), defaultdict(float), defaultdict(int), {}
+    teams = defaultdict(float)
     for name, width, switch, place in registers:
         part = part_of(name)
         bits[part] += width
         clocked[part] += width * (1 if switch is None else on[switch] / ticks)
         places[place] = part
+        if team := re.match(r"engine\.team\[(\d+)\]", name):
+            teams[int(team[1])] += width * (1 if switch is None else on[switch] / ticks)
     for place, part in places.items():
         changed[part] += flips[place] / ticks
-    return SimpleNamespace(clocked=clocked, changed=changed, bits=bits, switches=switches)
+    return SimpleNamespace(clocked=clocked, changed=changed, bits=bits, switches=switches, teams=teams)
 
 
 def jobs(light):

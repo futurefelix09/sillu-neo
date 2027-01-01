@@ -43,17 +43,17 @@ class RamTests(unittest.TestCase):
                 wrong()
 
     def test_speed_and_waiting(self):
-        """What is measured must be what LPDDR4 can do: 6.4 GB a second, less the rests."""
-        for mhz, row in ((40, 64), (200, 64), (1000, 64), (1000, 16)):
+        """What is measured must be what LPDDR4 can do: 6.4 GB a second on each of two lanes, less the rests."""
+        for mhz, row, step in ((40, 64, 1), (200, 64, 1), (1000, 64, 1), (1000, 16, 1), (200, 64, 2), (1000, 16, 2)):
             wires, asked, got, first = Wires(Ram(1, mhz), row), 0, 0, None
             ticks = 400 * mhz                           # 400 us
             for tick in range(1, ticks):
-                taken, row_now = wires.tick(asked % 1000)
+                taken, row_now = wires.tick(asked * step % 1000)
                 asked += taken
                 got += row_now is not None
                 first = first or (row_now is not None and tick)
             speed = got * row / 400                     # million bytes a second
-            best = min(6400, row * mhz)
+            best = min(6400 * (3 - step), row * mhz)      # with every second row, only one lane works
             self.assertLess(speed, best)
             self.assertGreater(speed, 0.9 * best)
             self.assertGreaterEqual((first - times(mhz)[3]) * 1000 / mhz, 100)

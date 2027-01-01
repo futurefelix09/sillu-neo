@@ -2,10 +2,12 @@
 program, the circuits and the whole chip do exactly what the arithmetic says."""
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 import numpy as np
 
 from chip.engine import assemble
+from chip.groups import GROUP, make_groups, promising
 from chip.helper import KEPT
 from chip.language import normal_scores
 from chip.ram import Ram
@@ -26,6 +28,19 @@ def writer(seed=0, strangers=0, **sizes):
         chosen = rng.choice(len(model.words), strangers, replace=False)
         model.words[chosen] = model.words[chosen[0]]
     return model, rng.integers(0, len(model.words), (4, 40))
+
+
+def in_groups(model, stories, always=1):
+    """Groups for the words of this model, trained with these stories."""
+    plain, seen = StoryWriter(model, stories), []
+    arrow = plain._arrow
+
+    def watch(x):
+        seen.append(arrow(x))
+        return seen[-1]
+    plain._arrow = watch
+    plain.scores(stories)
+    return make_groups(plain.words, seen[-1].reshape(-1, plain.dim), plain.word_step, always)
 
 
 class WriterTests(unittest.TestCase):
@@ -67,6 +82,36 @@ class WriterTests(unittest.TestCase):
                     np.testing.assert_array_equal(names, order)
                     np.testing.assert_array_equal(scores, wanted[position][order])
 
+    def test_promising_groups(self):
+        points = np.array([[-900, -900, 100, 90, 50, 10], [-900, -900, 0, 5, 0, 100]])
+        for margin, most, rows, wanted in ((10, 6, points[:1], [0, 1, 2, 3]), (9, 6, points[:1], [0, 1, 2]), (10, 6, points, [0, 1, 2, 3, 5]),
+                                           (1000, 6, points, [0, 1, 2, 3, 4, 5]), (1000, 4, points[:1], [0, 1, 2, 3])):
+            self.assertEqual(promising(rows, 2, margin, most).tolist(), wanted)
+
+    def test_words_in_groups(self):
+        """The guide saves most of the work and still finds the best word, and the program does the same."""
+        model, stories = writer(6, dim=64, heads=4, hidden=80, layers=1, vocab=1700)
+        groups = in_groups(model, stories)
+        self.assertEqual(sorted(groups["order"]), list(range(len(groups["order"]))))
+        whole = StoryWriter(model, stories, groups=groups)
+        whole.load(Ram(4), 0, 1 << 17, 32768)
+        for share, least in ((0, 0.3), (0.5, 0.95)):        # margins, as shares of the usual distance between groups
+            read, found, looked = whole.story(), [], []
+            for position, word in enumerate(stories[0, :20]):
+                scores = read(word)
+                guide = read.guide[groups["always"]:]
+                whole.margin = int(share * (guide.max() - guide.min()))
+                (names, wanted), = whole.best([scores], [read.guide], whole.most_groups)
+                best, points, _ = whole.step(word, position)
+                np.testing.assert_array_equal(best, names)
+                np.testing.assert_array_equal(points, wanted)
+                found.append(names[0] == np.argmax(scores))
+                looked.append(len(promising(read.guide, groups["always"], whole.margin, whole.most_groups)))
+            self.assertGreater(np.mean(found), least)
+            self.assertLess(np.mean(looked), 0.9 * len(groups["guide"]))
+        with self.assertRaises(ValueError):
+            StoryWriter(writer(4, vocab=200)[0], stories % 200, groups=groups)
+
     def test_too_big(self):
         model, stories = writer()
         whole = StoryWriter(model, stories)
@@ -107,8 +152,15 @@ class WriterTests(unittest.TestCase):
         model, stories = writer(8, strangers=130, vocab=200)
         pieces = [b""] * 3 + [bytes(rng.integers(97, 123, int(n)).tolist()) for n in rng.integers(1, 7, 197)]
         openings, seeds = [[1, 20, 199, 50], [1, 7], [1, 9, 8, 7, 6, 5], [1]], [9, 0xFEDCBA98, 3, 4]
-        for teams, groups in ((1, ([0], [1])), (4, ([0, 1, 2, 3], [2], [3, 0, 1]))):
-            chip = StoryT2(model, pieces, stories, f"test_story_{teams}", heat=12, teams=teams, **SMALL)
+        big, more = writer(8, vocab=1000)
+        many = [b""] * 3 + [bytes(rng.integers(97, 123, int(n)).tolist()) for n in rng.integers(1, 7, 997)]
+        for teams, groups, shelves in ((1, ([0], [1]), 0), (4, ([0, 1, 2, 3], [2], [3, 0, 1]), 0), (4, ([0, 1, 2, 3], [2], [3, 0, 1]), 1)):
+            if shelves:
+                # Few groups are promising, and sometimes still more than may be: then the margin shrinks.
+                with mock.patch("chip.writer.MOST_GROUPS", 8):
+                    chip = StoryT2(big, many, more, "test_story_groups", heat=5, teams=teams, groups=in_groups(big, more), **SMALL)
+            else:
+                chip = StoryT2(model, pieces, stories, f"test_story_{teams}", heat=12, teams=teams, **SMALL)
             rubbish = rng.integers(0, 2**32, (chip.writer.machine.weight_bytes // 64, 16), dtype=np.uint32)
             for i, bank in enumerate(rubbish.T):    # left by another program
                 for name in [f"weights_{i:x}"] + [f"weights_{i:x}_{t}" for t in range(1, teams)]:
@@ -124,6 +176,11 @@ class WriterTests(unittest.TestCase):
                     chip.use_c = False
                     self.assertEqual(chip.tell_many(*given), told)
                     chip.use_c = None
+            if shelves:                # the first story ends early, and then it must not choose groups any more
+                given = [[1, 47, 199, 50], [1, 34], [1, 36, 8, 7, 6, 5], [1, 327]], 40, [36, 0xFEDCBA98, 30, 31]
+                texts, words, _ = chip.tell_many_in_python(*given)
+                self.assertLess(len(words[0]), 30)
+                self.assertEqual(chip.tell_many(*given)[0], texts)
             for wrong in (([], 24, []), ([[1]] * (teams + 1), 24, [1] * (teams + 1)), ([[]], 24, [1]), ([[1]], 24, [0])):
                 with self.assertRaises(ValueError):
                     chip.tell_many(*wrong)

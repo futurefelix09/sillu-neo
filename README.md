@@ -10,7 +10,7 @@ Sillu Neo is a full system on a chip (SoC), designed from scratch in Verilog, th
 
 | | |
 |---|---|
-| **2,148** | word pieces a second, writing four AI stories at the same time |
+| **4,670** | word pieces a second, writing four AI stories at the same time |
 | **15 million** | weights in the language model that it runs on its own |
 | **102 billion** | AI multiplications a second at full speed, from 256 multipliers |
 | **Over 25,000** | pictures of our 3D game a second at 800x600, if a screen could keep up |
@@ -18,7 +18,7 @@ Sillu Neo is a full system on a chip (SoC), designed from scratch in Verilog, th
 | **32** | pixel painters working side by side |
 | **2 GB** | of RAM, next to more than 7 MB of memory inside the chip |
 | **99%** | of the clock work switched off while the chip waits |
-| **230** | automatic tests, all passing |
+| **232** | automatic tests, all passing |
 
 Speeds are estimates for a chip made in a 28 nm factory with a 400 MHz clock. The work itself is counted in simulation, tick by tick.
 
@@ -38,7 +38,9 @@ Speeds are estimates for a chip made in a 28 nm factory with a 400 MHz clock. Th
 
 Give it an opening, and it continues the story. The 15-million-weight language model runs completely on the chip: it thinks, picks each next word and sends the letters.
 
-**The sharing trick:** for four stories, the weights come from the RAM only once, and four AI teams use them together. That makes four stories **3.6x faster** in total than writing them one after another.
+**The sharing trick:** for four stories, the weights come from the RAM only once, and four AI teams use them together. That makes four stories **3.3x faster** in total than writing them one after another.
+
+**The shelf trick:** the chip knows 13,592 words. Scoring all of them for every next word was 40% of all RAM traffic. Now the words stand in groups of 64, like books on shelves. A small trained guide says which shelves look promising, and only those are scored: about 32 of 213. In a test with 4,560 new words it still found the best one 99.9% of the time. One story now needs a third less data from the RAM.
 
 ### See and answer
 
@@ -95,8 +97,8 @@ Everything from our first chip, [Sillu-T1](https://github.com/futurefelix09/sill
 | **Ticks for a simple instruction** | 2 | 1 | 2x |
 | **Pixel painters** | 0 | 32 | new |
 | **Picture size** | none | 800x600 | new |
-| **Story pieces a second, in the circuits** | 0 | 2,148 | new |
-| **Automatic tests** | 75 | 230 | 3x |
+| **Story pieces a second, in the circuits** | 0 | 4,670 | new |
+| **Automatic tests** | 75 | 232 | 3x |
 
 Clocks and speeds are estimates. The two clocks are for different kinds of chip, so part of the speed-up comes from the factory, not only from the design. T1 is still the better choice when a chip must be tiny.
 
@@ -108,7 +110,7 @@ Clocks and speeds are estimates. The two clocks are for different kinds of chip,
 | Graphics | 32 painters, 800x600 | 8 painters, 320x240 |
 | AI engine | 4 teams of 64 multipliers | 16 multipliers |
 | Memory inside | more than 7 MB | about 0.4 MB |
-| RAM | 2 GB, in its own chip | none needed |
+| RAM | 2 GB, in its own chip with two lanes | none needed |
 | Clock | 400 MHz (estimate for 28 nm) | 40 MHz |
 
 ## Download it

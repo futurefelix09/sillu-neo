@@ -12,7 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
-from chip.helper import FALL, KEPT, STORY
+from chip.engine import encode
+from chip.helper import FALL, JOBS, STORY
 from chip.ram import PIECE, Ram
 from chip.writer import StoryWriter
 
@@ -26,12 +27,15 @@ OWN_WORDS = 2048
 
 class StoryT2(T2Board):
     """model: a LanguageModel. pieces: the letters of each word, as bytes. examples: see StoryWriter.
-    heat: above 1 for more surprising stories, below 1 for more usual ones."""
+    heat: above 1 for more surprising stories, below 1 for more usual ones. groups: see StoryWriter."""
 
-    def __init__(self, model, pieces, examples, name="story", heat=0.8, all_words=False, **more):
+    def __init__(self, model, pieces, examples, name="story", heat=0.8, all_words=False,
+                 groups=None, **more):
         settings = {**FULL, "own_words": OWN_WORDS, "graphics_words": 1024, "commands": 1024, **more}
         self.ram_used = Ram(settings["ram_mb"], settings.get("mhz", 40))
-        writer = self.writer = StoryWriter(model, examples, all_words)
+        writer = self.writer = StoryWriter(model, examples, all_words, groups)
+        if groups:                          # a group is out if its best word is e^7 times less likely than another
+            writer.margin = max(round(7 * heat / (writer.word_step * groups["worth"])), 1)
         writer.load(self.ram_used, 0, settings["weight_bytes"], settings["memory_bytes"],
                     settings.get("teams", 1))
         self.pieces, self.teams = pieces, settings.get("teams", 1)
@@ -61,7 +65,14 @@ class StoryT2(T2Board):
             "VALUE_ROWS": writer.empty[1][1] // 4, "VALUE_GROUPS": writer.empty[1][2], "WORD_SIZE": writer.dim // 2,
             "X": writer.places["X"] // 4, "TEAM_SIZE": writer.machine.size // 4, "TURNS": head_words, "TURN_AT": writer.places["ANGLES"] // 4,
             "BEST": writer.places["BEST"] // 4, "SET_POSITION": 0x15000000, "FALL": self.fall, "CLOSER": self.closer,
-            "LAST_MARK": LAST_MARK}
+            "LAST_MARK": LAST_MARK, "GROUPS": 0, **dict.fromkeys(
+                ("ALWAYS", "MARGIN", "MOST_GROUPS", "TOTALS", "GROUPS_AT", "BEST_AT", "SET_RUN", "JUMP", "SET_GROUP", "GROUP_PIECES", "FIND_BEST"), 0)}
+        if groups:
+            names |= {"GROUPS": len(groups["guide"]), "ALWAYS": groups["always"], "MARGIN": writer.margin,
+                      "MOST_GROUPS": writer.most_groups, "TOTALS": writer.places["TOTALS"] // 4, "GROUPS_AT": writer.groups_at,
+                      "BEST_AT": writer.best_at, "SET_RUN": encode("SET", 6, 0), "JUMP": encode("LOOP", 6, 0),
+                      "SET_GROUP": encode("SET", 0, writer.first_group), "GROUP_PIECES": writer.group_pieces,
+                      "FIND_BEST": encode("VEC", JOBS["BEST"], 64, 2, together=16) - 16}
         firmware, self.translation = translate((HERE / "storyteller.py").read_text(), names, room=settings["own_words"])
         super().__init__(name, firmware, [0], writer, ram=self.ram_used, **settings)
 
@@ -130,19 +141,25 @@ class StoryT2(T2Board):
         stories, texts, luck, reports = [[int(w) for w in o] for o in openings], [b""] * len(openings), list(seeds), []
         writing, readers = [True] * len(openings), [self.writer.story() for _ in openings if not engine]
         for position in range(min(most, self.writer.max_words - 1)):
+            picking = [w and position + 1 >= len(s) for w, s in zip(writing, stories)]
             if engine:                      # a team whose story is over reads anything
-                best, points, report = self.writer.step([s[min(position, len(s) - 1)] for s in stories], position)
+                best, points, report = self.writer.step([s[min(position, len(s) - 1)] for s in stories], position, picking)
                 reports.append(report)
+            else:
+                all_scores = {i: readers[i](words[position]) for i, words in enumerate(stories) if writing[i]}
+                found = dict(zip(all_scores, [(None, None)] * len(stories)))
+                if any(picking):
+                    some = [i for i, p in enumerate(picking) if p]
+                    found |= zip(some, self.writer.best([all_scores[i] for i in some], [getattr(readers[i], "guide", None) for i in some],
+                                                        getattr(self.writer, "most_groups", 0)))
             for i, words in enumerate(stories):
                 if not writing[i]:
                     continue
                 if engine:
                     names, scores = best[i], points[i]
                 else:
-                    all_scores = readers[i](words[position])
-                    names = np.argsort(-all_scores, kind="stable")[:KEPT]
-                    scores = all_scores[names]
-                if position + 1 >= len(words):
+                    names, scores = found[i]
+                if picking[i]:
                     word, luck[i] = self.pick(scores, names, luck[i])
                     if word <= LAST_MARK:
                         writing[i] = False

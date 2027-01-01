@@ -19,7 +19,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-// A RAM chip, one channel of LPDDR4. chip/ram.py explains the numbers. Only the parts that are
+// A RAM chip, LPDDR4 with its two lanes. chip/ram.py explains the numbers. Only the parts that are
 // used take room in the computer. ram.txt has its size and times, and ram.bin what is in it.
 class Ram
 {
@@ -31,7 +31,7 @@ class Ram
     readonly Queue<Answer> coming = new Queue<Answer>();
     readonly Action<ulong>[] give;
     long now;
-    int may;
+    readonly int[] may = new int[2];       // for each lane. Rows take turns
     bool answered;
 
     public Ram(Chip chip, string folder)
@@ -41,7 +41,7 @@ class Ram
         parts = new uint[int.Parse(n[0])][];
         row = int.Parse(n[1]); cost = row * int.Parse(n[2]); wait = int.Parse(n[3]);
         every = int.Parse(n[4]); rest = int.Parse(n[5]);
-        most = cost + Speed;
+        most = 2 * cost + Speed;
         give = new Action<ulong>[] { chip.Set_ram_in_0, chip.Set_ram_in_1, chip.Set_ram_in_2, chip.Set_ram_in_3,
                                      chip.Set_ram_in_4, chip.Set_ram_in_5, chip.Set_ram_in_6, chip.Set_ram_in_7 };
         byte[] first = File.ReadAllBytes(folder + "/ram.bin");
@@ -61,7 +61,7 @@ class Ram
     {
         coming.Clear();
         now = 0;
-        may = most;
+        may[0] = may[1] = most;
         chip.Set_ram_answer(0);
         answered = false;
         After(1);
@@ -74,8 +74,8 @@ class Ram
     public void After(int ticks)
     {
         now += ticks;
-        may = (int)Math.Min(may + (ticks - 1L) * Speed, most);      // nobody asked, except perhaps now
-        bool ready = now % every >= rest && may >= cost;
+        for (int i = 0; i < 2; i++) may[i] = (int)Math.Min(may[i] + (ticks - 1L) * Speed, most);     // nobody asked, except perhaps now
+        bool ready = now % every >= rest && may[0] >= cost && may[1] >= cost;
         chip.Set_ram_ready(ready ? 1UL : 0);
         bool answers = coming.Count > 0 && coming.Peek().When == now;
         if (answers || answered) chip.Set_ram_answer(answers ? 1UL : 0);
@@ -90,7 +90,7 @@ class Ram
         {
             long word = (long)chip.Get_ram_at();
             bool half = chip.Get_ram_half() != 0;      // then the other half is not sent
-            long upper = word / (row / 8) % 2;
+            long upper = word / (row / 8) % 2, lane = word / (row / 4) % 2;
             if (chip.Get_ram_write() != 0) Write(word, (uint)chip.Get_ram_out());
             else
             {
@@ -102,9 +102,9 @@ class Ram
                 if (part != null) for (int i = 0; i < a.Row.Length; i++) if (!half || i / (row / 16) == upper) a.Row[i] = part[at + 2 * i] | (ulong)part[at + 2 * i + 1] << 32;
                 coming.Enqueue(a);
             }
-            may -= half ? cost / 2 : cost;
+            may[lane] -= half ? cost / 2 : cost;
         }
-        may = Math.Min(may + Speed, most);
+        for (int i = 0; i < 2; i++) may[i] = Math.Min(may[i] + Speed, most);
     }
 }
 
