@@ -61,6 +61,45 @@ Everything from our first chip, [Sillu-T1](https://github.com/futurefelix09/sill
 - **Our own fast simulator.** Turbo turns the circuits into a quick program, so you can play on the simulated chip.
 - **Checked hard.** The circuits must give exactly the same numbers as a second version in Python. We also plant mistakes on purpose to see if the tests catch them.
 
+## Sillu Neo next to Sillu-T1
+
+[Sillu-T1](https://github.com/futurefelix09/sillu-t1) was our first chip: small, and made to recognise things. Neo is the big step after it.
+
+### In words
+
+| | Sillu-T1 | Sillu Neo |
+|---|---|---|
+| **What it is** | A small AI chip that recognises things | A whole computer on one chip |
+| **Best for** | Meters, sensors, sorting | Games, 3D, stories and reading pictures |
+| **Processor** | Does one instruction in two steps | Works like an assembly line, and can multiply |
+| **3D graphics** | No | Yes, with depth, light and pictures on shapes |
+| **Games** | No | Two, and its AI can play one by itself |
+| **Stories** | Only in a bigger version, in Python | In the chip's own circuits, four at a time |
+| **Screen and sound** | No, it answers over one wire | A real monitor signal, and four voices |
+| **Outside memory** | None | RAM, and a flash chip with games |
+| **Skips multiplying by zero** | Yes | Yes, and it does not even fetch the weights from RAM |
+| **Sleeping** | Rests while it waits | Each big part sleeps by itself |
+| **Learns from your data** | Yes | Yes, with the T1 design inside this project |
+
+### In numbers
+
+| | Sillu-T1 | Sillu Neo | Change |
+|---|---|---|---|
+| **AI multipliers** | 16 | 256 | 16x |
+| **Clock** | 47 MHz, on a small FPGA | 400 MHz, as a 28 nm chip | 8.5x |
+| **AI multiplications a second** | 0.75 billion | 102 billion | 136x |
+| **Memory inside** | about 54 KB, as a digit reader | more than 7 MB | over 130x |
+| **RAM** | 0 | 2 GB | new |
+| **Biggest AI model run in the circuits** | about 52,600 weights | 15 million weights | about 290x |
+| **Digits read correctly** | 98.9% | 99.55% | less than half the mistakes |
+| **Ticks for a simple instruction** | 2 | 1 | 2x |
+| **Pixel painters** | 0 | 32 | new |
+| **Picture size** | none | 800x600 | new |
+| **Story pieces a second, in the circuits** | 0 | 2,148 | new |
+| **Automatic tests** | 75 | 230 | 3x |
+
+Clocks and speeds are estimates. The two clocks are for different kinds of chip, so part of the speed-up comes from the factory, not only from the design. T1 is still the better choice when a chip must be tiny.
+
 ## What is inside
 
 | Part | Full version | Light version |
