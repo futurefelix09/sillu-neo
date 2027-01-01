@@ -28,6 +28,10 @@ from pathlib import Path
 from .verilog import BUILD, PROJECT, run_tool
 
 COMPILER = Path(os.environ.get("WINDIR", "C:/Windows")) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+# .NET translates a program once more when it starts, and its newer translator sometimes makes a
+# mistake in programs as long as ours: one number in millions was wrong, and a story stopped.
+# The older one does it right, and is only about 9% slower. A file next to the program chooses it.
+OLDER = '<configuration><runtime><useLegacyJit enabled="1"/></runtime></configuration>'
 BLOCK = 48          # cells in one block, at most
 SEND = 3            # telling another thread about a register costs as much as so many cells
 REGISTERS = 16      # registers in one block
@@ -854,9 +858,9 @@ def build(files, top, host, name, watch=(), settings=None, threads=1, busy="",
     library = program.with_suffix(".dll")
     if program.exists() and (library.exists() or not use_c):
         return program
-    for old in [*folder.glob(f"{name}_*.exe"), *folder.glob(f"{name}_*.dll")]:
+    for old in [*folder.glob(f"{name}_*.exe"), *folder.glob(f"{name}_*.dll"), *folder.glob(f"{name}_*.exe.config")]:
         # "graphics_8" must not delete what belongs to "graphics_8_light".
-        if len(old.stem) == len(program.stem):
+        if len(old.name.split(".")[0]) == len(program.stem):
             try:
                 old.unlink()
             except OSError:
@@ -872,7 +876,7 @@ def build(files, top, host, name, watch=(), settings=None, threads=1, busy="",
         module = json.loads(netlist.read_text())["modules"][top]
         for wire in watch:  # make inner wires visible as if they were outputs
             module["ports"][wire] = {"direction": "output", "bits": module["netnames"][wire]["bits"]}
-        ready = [(fresh, program)]
+        ready = [(Path(f"{fresh}.config"), Path(f"{program}.config")), (fresh, program)]
         design = turbo_c.Teams(module) if use_c else Design(module)
         design.stops = stops
         if use_c:
@@ -903,3 +907,4 @@ def compile_csharp(sources, program):
                             env=dict(os.environ, TEMP=temporary, TMP=temporary), cwd=PROJECT)
     if result.returncode:
         raise RuntimeError(f"the C# compiler failed:\n{result.stdout[-3000:]}")
+    Path(f"{program}.config").write_text(OLDER)

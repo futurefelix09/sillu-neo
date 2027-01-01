@@ -118,7 +118,12 @@ class WriterTests(unittest.TestCase):
                 texts, words, _ = chip.tell_many_in_python(*given)
                 self.assertGreater(max(len(set(w)) for w in words), 6)
                 self.assertEqual(chip.tell_many_in_python(*given, engine=True)[:2], (texts, words))
-                self.assertEqual(chip.tell_many(*given)[0], texts)
+                told = chip.tell_many(*given)
+                self.assertEqual(told[0], texts)
+                if teams == 1:         # the simulator without a C compiler does the same
+                    chip.use_c = False
+                    self.assertEqual(chip.tell_many(*given), told)
+                    chip.use_c = None
             for wrong in (([], 24, []), ([[1]] * (teams + 1), 24, [1] * (teams + 1)), ([[]], 24, [1]), ([[1]], 24, [0])):
                 with self.assertRaises(ValueError):
                     chip.tell_many(*wrong)
