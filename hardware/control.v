@@ -25,7 +25,7 @@ module control #(
 
     output reg  [31:0]       memory_address,
     output reg               memory_read,
-    output reg               memory_write,
+    output wire              memory_write,     // never at a bad address
     output reg  [8*N-1:0]    memory_data,
     input  wire [8*N-1:0]    memory_out,
 
@@ -34,7 +34,8 @@ module control #(
     output wire              load_bias,
     output wire              clear,
     output wire              step,
-    output wire [7:0]        count_out,
+    output wire [7:0]        count_out,        // which row to load
+    output wire [7:0]        step_count,       // which step of MUL. Known early in the tick
     output wire              one_pick,         // these four are for ONE
     output wire              one_slot,
     output reg  [$clog2(N)-1:0] one_lane,
@@ -66,8 +67,11 @@ module control #(
     wire [2:0] r = command[26:24];
     wire signed [31:0] value = {{8{command[23]}}, command[23:0]};
     wire signed [31:0] chosen = registers[r];
-    wire signed [31:0] one_less = chosen - 1;
-    wire jump = name == LOOP && one_less > 0;
+    // Subtracting, comparing and then jumping would take too long for one tick. So we
+    // already noted for each register, when it got its number, if a LOOP would jump.
+    reg  again [0:7];
+    wire jump = name == LOOP && again[r];
+    wire signed [31:0] new_value = name == SET ? value : chosen + (name == LOOP ? -32'sd1 : value);
     wire [15:0] next_line = jump ? value[15:0] : line + 16'd1;
 
     wire known = name <= BIAS || name == SWAP || name == ONE;
@@ -82,6 +86,7 @@ module control #(
     assign load_b    = state == LOADING_B || got_b;
     assign load_bias = state == LOADING_BIAS;
     assign step      = state == MULTIPLYING;
+    assign step_count = count;
     assign count_out = got_a ? {7'd0, fill_slot} : got_b ? 8'd0 : count;
 
     // ONE: read N numbers of A at a time. For each one that is not 0, read its
@@ -136,40 +141,45 @@ module control #(
     wire last_save = count == N - 1 && (state == SAVING_8 || part == 3);
     assign clear = (state == SAVING || state == SAVING_8) && last_save;
 
-    // SAVE8: round, divide by 2 "shift" times, then keep it between 0 and 127.
+    // SAVE8: round, divide by 2 "shift" times, then keep it between 0 and 127. To round, the
+    // last bit that falls off is added again. After shifting that needs only a short addition.
     wire [32*N-1:0] row = totals[32*N*count[$clog2(N)-1:0] +: 32*N];
-    reg signed [33:0] half;                    // worked out once, by SHIFT
     wire [8*N-1:0] small_row;
     generate
         for (j = 0; j < N; j = j + 1) begin : shrink
             wire signed [31:0] total = row[32*j +: 32];
-            wire signed [33:0] shrunk = (total + half) >>> shift;
-            assign small_row[8*j +: 8] = shrunk < 0 ? 8'd0 : shrunk > 127 ? 8'd127
-                                                                         : shrunk[7:0];
+            wire [32:0] shrunk = {total, 1'b0} >> shift;        // only used if it is not negative
+            wire [7:0]  rounded = {1'b0, shrunk[7:1]} + {7'd0, shrunk[0]};
+            assign small_row[8*j +: 8] = total[31] ? 8'd0
+                                         : shrunk[32:8] != 0 || rounded[7] ? 8'd127 : rounded;
         end
     endgenerate
 
-    // Ask memory for something on this tick.
+    // Ask memory for something on this tick. The place for saving does not depend on the
+    // command, so it is known early in the tick.
+    reg         save_now;
+    reg         was_bad;                       // the last tick asked for a bad address
+    wire [31:0] save_address = state == SAVING ? address + part * N : address;
+    assign memory_write = save_now && !was_bad && save_address < MEMORY_BYTES
+                          && save_address[$clog2(N)-1:0] == 0;
     always @* begin
         memory_read = 1'b0;
-        memory_write = 1'b0;
+        save_now = 1'b0;
         memory_address = address;
         memory_data = small_row;
         case (state)
             READ: begin
                 memory_address = chosen;
-                memory_read = !bad_command
-                              && (name == LOADA || name == LOADB || name == BIAS
-                                  || name == ONE);
+                memory_read = name == LOADA || name == LOADB || name == BIAS || name == ONE;
             end
             LOADING_A, LOADING_B: memory_read = !last_load;
             LOADING_BIAS: memory_read = !last_bias;
             SAVING: begin
-                memory_write = 1'b1;
-                memory_address = address + part * N;
+                save_now = 1'b1;
+                memory_address = save_address;
                 memory_data = row[8*N*part +: 8*N];
             end
-            SAVING_8: memory_write = 1'b1;
+            SAVING_8: save_now = 1'b1;
             DOING_ONE: begin
                 memory_read = one_pick || (next_word && words_left != 1);
                 if (one_pick) memory_address = b_place + one_lane * N;
@@ -177,7 +187,7 @@ module control #(
             default: ;
         endcase
     end
-    wire bad_address = (memory_read || memory_write)
+    wire bad_address = (memory_read || save_now)
                        && (memory_address >= MEMORY_BYTES
                            || memory_address[$clog2(N)-1:0] != 0);
 
@@ -186,6 +196,7 @@ module control #(
             state <= IDLE;
             done <= 1'b0;
             error <= 1'b0;
+            was_bad <= 1'b0;
             ticks <= 32'd0;
         end else begin
             if (running) ticks <= ticks + 32'd1;
@@ -197,9 +208,9 @@ module control #(
                     ticks <= 32'd0;
                     line <= 16'd0;
                     shift <= 5'd0;
-                    half <= 34'sd0;
-                    for (k = 0; k < 7; k = k + 1) registers[k] <= 32'sd0;
+                    for (k = 0; k < 7; k = k + 1) begin registers[k] <= 32'sd0; again[k] <= 1'b0; end
                     registers[7] <= position;
+                    again[7] <= $signed(position) > 1;
                 end
                 READ: begin
                     line <= next_line;
@@ -208,16 +219,19 @@ module control #(
                     row_step <= name == BIAS ? N : value;
                     address <= name == SAVE || name == SAVE8 ? chosen
                              : name == BIAS || name == ONE ? chosen + N : chosen + value;
+                    if (name == SET || name == ADD || name == LOOP) begin
+                        registers[r] <= new_value;
+                        again[r] <= !new_value[31] && new_value[30:1] != 0;    // more than 1
+                    end
                     case (name)
                         STOP: begin state <= IDLE; done <= 1'b1; end
-                        SET: registers[r] <= value;
-                        ADD: registers[r] <= chosen + value;
-                        SWAP: begin registers[0] <= chosen; registers[r] <= registers[0]; end
-                        LOOP: registers[r] <= one_less;
-                        SHIFT: begin
-                            shift <= value[4:0];
-                            half <= (34'sd1 <<< value[4:0]) >>> 1;
+                        SWAP: begin
+                            registers[0] <= chosen;
+                            registers[r] <= registers[0];
+                            again[0] <= again[r];
+                            again[r] <= again[0];
                         end
+                        SHIFT: shift <= value[4:0];
                         LOADA: state <= LOADING_A;
                         LOADB: state <= LOADING_B;
                         BIAS: state <= LOADING_BIAS;
@@ -250,7 +264,10 @@ module control #(
                     if (last_save) state <= READ;
                 end
             endcase
-            if (bad_address || (state == READ && bad_command)) begin
+            // A bad address is noted first, and stops us one tick later. Until then nothing is
+            // saved.
+            was_bad <= running && bad_address && !was_bad;
+            if (was_bad || (state == READ && bad_command)) begin
                 state <= IDLE;
                 done <= 1'b1;
                 error <= 1'b1;

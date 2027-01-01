@@ -34,7 +34,7 @@ module chip #(
     wire [$clog2(N)-1:0] one_lane;
     wire [8*N-1:0]    memory_in, memory_out;
     wire              load_a, load_b, load_bias, clear, step;
-    wire [7:0]        count;
+    wire [7:0]        count, step_count;
     wire [32*N*N-1:0] totals;
     assign host_data_out = memory_out;
 
@@ -47,7 +47,8 @@ module chip #(
         .memory_write(memory_write), .memory_data(memory_in),
         .memory_out(memory_out),
         .load_a(load_a), .load_b(load_b), .load_bias(load_bias),
-        .clear(clear), .step(step), .count_out(count), .totals(totals),
+        .clear(clear), .step(step), .count_out(count),
+        .step_count(step_count), .totals(totals),
         .one_pick(one_pick), .one_slot(one_slot), .one_lane(one_lane),
         .one_step(one_step)
     );
@@ -55,7 +56,7 @@ module chip #(
     grid #(.N(N)) calculators (
         .clk(clk), .reset(reset), .load_a(load_a), .load_b(load_b),
         .load_bias(load_bias), .load_place(count), .load_data(memory_out),
-        .clear(clear), .step(step), .tick(count), .totals(totals),
+        .clear(clear), .step(step), .tick(step_count), .totals(totals),
         .one_pick(one_pick), .one_slot(one_slot), .one_lane(one_lane),
         .one_step(one_step)
     );
@@ -71,10 +72,7 @@ module chip #(
     memory #(.WIDTH(8*N), .WORDS(DATA_WORDS), .FILE(DATA_FILE)) data_memory (
         .clk(clk),
         .enable(running ? memory_read || memory_write : host_use_data),
-        // A bad address stops the chip, but must not damage the memory first.
-        .write(running ? memory_write && memory_address < MEMORY_BYTES
-                         && memory_address[$clog2(N)-1:0] == 0
-                       : host_write_data),
+        .write(running ? memory_write : host_write_data),
         .address(running ? memory_address[$clog2(N) +: $clog2(DATA_WORDS)]
                          : host_address[$clog2(DATA_WORDS)-1:0]),
         .data_in(running ? memory_in : host_data_in), .data_out(memory_out)

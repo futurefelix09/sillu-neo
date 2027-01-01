@@ -33,7 +33,7 @@ class SocChip:
             raise ValueError("the pictures must be at the start of memory")
         if limits is None and wheels != 1 or not 1 <= wheels <= FIRMWARE_DATA:
             raise ValueError("whole meters need limits, and 1 to 16 wheels")
-        self.ticks_per_bit, self.wheels = ticks_per_bit, wheels
+        self.ticks_per_bit, self.wheels, self.design = ticks_per_bit, wheels, SOC_DESIGN
         self.folder = BUILD / name
         self.folder.mkdir(parents=True, exist_ok=True)
 
@@ -78,7 +78,9 @@ endmodule
         if len(words) > size:
             raise ValueError(f"the {name} does not fit")
         path = self.folder / f"{name}.hex"
-        path.write_text("\n".join(f"{w:08x}" for w in words + [fill] * (size - len(words))))
+        text = "\n".join(f"{w:08x}" for w in words + [fill] * (size - len(words)))
+        if not path.exists() or path.read_text() != text:   # another program may be reading it
+            path.write_text(text)
         return path.relative_to(PROJECT).as_posix()
 
     def read(self, pictures):
@@ -123,15 +125,16 @@ endmodule
         here = self.folder.relative_to(PROJECT).as_posix() + "/"
         (folder / "board.v").write_text(self.board.read_text().replace(here, ""))
 
-    def fit_on_fpga(self):
-        """Place the whole SoC on a Lattice ECP5-25F. Returns (MHz, parts used)."""
-        files = " ".join(p.relative_to(PROJECT).as_posix() for p in [self.board, *SOC_DESIGN])
+    def fit_on_fpga(self, part="25k"):
+        """Place the whole SoC on a Lattice ECP5-25F, or a bigger one (45k, 85k).
+        Returns (MHz, parts used)."""
+        files = " ".join(p.relative_to(PROJECT).as_posix() for p in [self.board, *self.design])
         design, report = self.folder / "ecp5.json", self.folder / "ecp5_report.json"
         # 20000: aim for 50 MHz (20,000 ps per tick), and save space otherwise.
         run_tool("yosys", "-q", "-p", f"read_verilog {files}; "
                  f"scratchpad -set abc9.D 20000; synth_ecp5 -top board "
                  f"-json {design.relative_to(PROJECT).as_posix()}")
-        run_tool("nextpnr-ecp5", "--25k", "--package", "CABGA381", "--json", design,
+        run_tool("nextpnr-ecp5", f"--{part}", "--package", "CABGA381", "--json", design,
                  "--lpf-allow-unconstrained", "--freq", "50", "--timing-allow-fail",
                  "--seed", "1", "--report", report)
         result = json.loads(report.read_text())

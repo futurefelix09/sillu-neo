@@ -1,6 +1,7 @@
 """A very small assembler: turns RISC-V text into the numbers a processor reads.
 
-It knows most of the basic instructions (RV32I).
+It knows most of the basic instructions (RV32I), and MUL, which only the fast processor of
+Sillu Neo has.
 """
 import re
 
@@ -10,7 +11,7 @@ BRANCHES = {"beq": 0, "bne": 1, "blt": 4, "bge": 5, "bltu": 6, "bgeu": 7}
 WITH_NUMBER = {"addi": 0, "slti": 2, "sltiu": 3, "xori": 4, "ori": 6, "andi": 7}
 SHIFTS = {"slli": (1, 0), "srli": (5, 0), "srai": (5, 0x400)}
 WITH_REGISTERS = {"add": 0, "sll": 1, "slt": 2, "sltu": 3, "xor": 4, "srl": 5, "or": 6,
-                  "and": 7, "sub": 0x20 << 5, "sra": 0x20 << 5 | 5}
+                  "and": 7, "sub": 0x20 << 5, "sra": 0x20 << 5 | 5, "mul": 1 << 5}
 LOADS = {"lb": 0, "lh": 1, "lw": 2, "lbu": 4, "lhu": 5}
 STORES = {"sb": 0, "sh": 1, "sw": 2}
 

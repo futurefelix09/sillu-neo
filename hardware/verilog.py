@@ -28,7 +28,7 @@ def run_tool(*command, cwd=PROJECT):
     result = subprocess.run([program, *map(str, command[1:])], env=environment,
                             capture_output=True, text=True, cwd=cwd)
     if result.returncode:
-        raise RuntimeError(f"{command[0]} failed:\n{result.stdout[-3000:]}{result.stderr[-3000:]}")
+        raise RuntimeError(f"{command[0]} failed ({result.returncode}):\n{result.stdout[-3000:]}{result.stderr[-3000:]}")
     return result.stdout + result.stderr
 
 

@@ -145,7 +145,8 @@ module processor (
     wire finish = execute && good && (!use_memory || ready);
 
     // Save a result in a register. Register 0 is always 0.
-    wire save = finish && to != 0 && !(is_branch || is_store || is_fence);
+    // (A jump to a bad address also saves. That does not matter, because it stops.)
+    wire save = execute && known && (!use_memory || ready) && to != 0 && !(is_branch || is_store || is_fence);
     wire [31:0] to_save = is_load ? loaded
                         : is_lui ? number : is_auipc ? place
                         : is_jal || is_jalr ? {after, 2'b00} : result;

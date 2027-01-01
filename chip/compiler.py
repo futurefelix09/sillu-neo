@@ -120,10 +120,14 @@ class CompiledModel:
         # The grid works on whole blocks, so round every size up to fit.
         n = self.n = grid_size
         self.batch = 1 if one_at_a_time else n  # inputs per run
-        write = _one_layer_commands if one_at_a_time else _layer_commands
+        self.fast = fast
         self.sizes = [layers[0][0].shape[0]] + [w.shape[1] for w, _ in layers]
         padded = self.padded = [_round_up(s, n) for s in self.sizes]
-        count = len(layers)
+        self._write_program()
+
+    def _write_program(self):
+        n, padded, count, one_at_a_time = self.n, self.padded, len(self.layers), self.batch == 1
+        write = _one_layer_commands if one_at_a_time else _layer_commands
 
         # Numbers passed between layers share one area of memory. They take
         # turns at its two ends, so a layer never overwrites its own inputs.
@@ -155,7 +159,7 @@ class CompiledModel:
         self.text = "\n".join(text + ["STOP"])
         self.program = assemble(self.text)
         self.memory_bytes = position
-        self.machine = Machine(n, bytes_per_tick=n if one_at_a_time else 2 * n, memory_bytes=position, fast=fast)
+        self.machine = Machine(n, bytes_per_tick=n if one_at_a_time else 2 * n, memory_bytes=position, fast=self.fast)
         for place, numbers in to_store:
             self.machine.write(place, numbers)
 

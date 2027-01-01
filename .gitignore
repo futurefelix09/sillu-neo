@@ -8,6 +8,7 @@
 
 # Made by the programs
 /hardware/build/
+/pictures/
 /.tmp/
 /.pip-cache/
 __pycache__/

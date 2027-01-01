@@ -1,30 +1,76 @@
-# Sillu-T1
+# Sillu Neo
 
-**An open AI chip with its own processor, its own AI engine and its own language. Train it on your data in about a minute.**
+**A complete Indian-designed chip: processor, 3D graphics, AI engine and its own screen and sound. It plays games, reads handwriting and writes stories, all by itself.**
 
-Sillu-T1 is a complete AI system on a chip (SoC), designed from scratch in Verilog, the language real chips are designed in. Give it pictures or sensor readings, and it learns to recognise what you choose. Then it hands you the design files for **your own version of the chip**. All of it runs in simulation on a normal PC, for free.
+![The chip's own AI plays SILLU RUN. Every pixel is drawn by the chip's circuits](docs/run.gif)
 
-## What it can do
+Sillu Neo is a full system on a chip (SoC), designed from scratch in Verilog, the language real chips are designed in. What you see above is not a normal PC game. The chip's **processor** runs the game, its **graphics part** draws every pixel, and its **AI engine** is the player. Here the chip runs in a simulator that follows its circuits tick by tick, on a normal PC, for free.
+
+## The big numbers
 
 | | |
 |---|---|
-| **98.9%** | of 10,000 handwritten digits read correctly. **99.5%** when it may say "not sure" |
-| **323 of 323** | new photos of a real water meter read in line with the number the meter sent by radio |
-| **2.3x fewer steps** | than PicoRV32, a well-known open processor, over six small jobs |
-| **11.8x less energy** | per picture than our own basic design (estimate) |
-| **66%** | of the multiplications skipped when reading digits, because the chip spots the zeros |
-| **About 30 seconds** | to learn handwriting from 3,000 pictures on a normal PC |
-| **100% match** | between the Verilog chip and the Python chip in every test |
+| **2,148** | word pieces a second, writing four AI stories at the same time |
+| **15 million** | weights in the language model that it runs on its own |
+| **102 billion** | AI multiplications a second at full speed, from 256 multipliers |
+| **Over 25,000** | pictures of our 3D game a second at 800x600, if a screen could keep up |
+| **99.55%** | of 10,000 handwritten digits read correctly |
+| **32** | pixel painters working side by side |
+| **2 GB** | of RAM, next to more than 7 MB of memory inside the chip |
+| **99%** | of the clock work switched off while the chip waits |
+| **230** | automatic tests, all passing |
+
+Speeds are estimates for a chip made in a 28 nm factory with a 400 MHz clock. The work itself is counted in simulation, tick by tick.
+
+## What it can do
+
+### Draw 3D worlds and play games
+
+| ![SILLU BRICKS](docs/bricks.gif) | ![A 3D scene](docs/scene.gif) |
+|---|---|
+
+- Real 3D: depth, light, and pictures glued onto shapes, such as wood, roads and trees
+- Two games, sound with four voices, and a real 800x600 monitor signal, 60 pictures a second
+- The AI engine can take over the controls and play the game itself
+- A console that loads its games from a flash chip
+
+### Write stories
+
+Give it an opening, and it continues the story. The 15-million-weight language model runs completely on the chip: it thinks, picks each next word and sends the letters.
+
+**The sharing trick:** for four stories, the weights come from the RAM only once, and four AI teams use them together. That makes four stories **3.6x faster** in total than writing them one after another.
+
+### See and answer
+
+![It reads a 7, then draws 7 cubes](docs/sees_and_draws.gif)
+
+It reads a handwritten digit with AI, then draws that many spinning cubes. If it is not sure, it says `?` instead of guessing. When it did answer, it was wrong on only 10 of 10,000 test digits.
+
+### Learn your job
+
+Everything from our first chip, [Sillu-T1](https://github.com/futurefelix09/sillu-t1), is inside too. Train it on your own pictures or sensor readings in about a minute, then get the chip files for your own version. See [Train it on your own data](#train-it-on-your-own-data).
 
 ## Why it is special
 
-- **It learns your job.** Healthy or sick leaves, good or worn motors, hand-drawn symbols: up to 36 answers from one chip.
-- **It has its own processor.** We designed a RISC-V processor for it. It finishes the six test jobs about 1.4x faster than PicoRV32, with 22% less FPGA logic (estimates). It matched PicoRV32 exactly on 200 random programs.
-- **It speaks its own language.** 16 commands made for AI, and a translator that turns a trained model into chip commands by itself.
-- **It is honest.** When two answers are too close, it says `?` instead of guessing. On handwriting, that cuts mistakes by more than half.
-- **It writes stories.** A bigger version, in Python, runs a real language model with 15 million numbers (by Andrej Karpathy) and makes up children's stories. Estimated speed: 11,000 word pieces a second, writing 32 stories at once.
-- **It is small.** The whole chip uses about a quarter of the logic on a small FPGA, a chip you can rewire, and runs at about 47 MHz (estimates).
-- **It is open.** Every part is here to read, change and build on.
+- **One chip, every job.** Processor, graphics, AI, memory, screen and sound were designed together, so a game can use all of them at once.
+- **It skips useless work.** Multiplying by zero changes nothing, so the AI engine jumps over the zeros.
+- **It sleeps in parts.** The drawing part sleeps while a story is written, and the AI part sleeps during a game. While waiting, 78 of about 64,000 storage bits get a clock. Before, it was 10,734.
+- **Smart fetching.** It asks the RAM for the next weights before they are needed, and only for those that will be used.
+- **Two sizes from one design.** The full version, and a light one with 320x240 pixels, designed to fit on a large FPGA, a chip you can rewire.
+- **Games in Python.** Write a game in Pocket Python, our small version of Python, and our own translator turns it into instructions for the chip.
+- **Our own fast simulator.** Turbo turns the circuits into a quick program, so you can play on the simulated chip.
+- **Checked hard.** The circuits must give exactly the same numbers as a second version in Python. We also plant mistakes on purpose to see if the tests catch them.
+
+## What is inside
+
+| Part | Full version | Light version |
+|---|---|---|
+| Processor | our own 32-bit RISC-V | the same |
+| Graphics | 32 painters, 800x600 | 8 painters, 320x240 |
+| AI engine | 4 teams of 64 multipliers | 16 multipliers |
+| Memory inside | more than 7 MB | about 0.4 MB |
+| RAM | 2 GB, in its own chip | none needed |
+| Clock | 400 MHz (estimate for 28 nm) | 40 MHz |
 
 ## Download it
 
@@ -36,19 +82,36 @@ Sillu-T1 is a complete AI system on a chip (SoC), designed from scratch in Veril
 python -m pip install -r requirements.txt
 ```
 
-## Try it in two minutes
+4. To run the circuits, get the free [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases), about 2 GB. Unpack it so that `tools/oss-cad-suite/bin` exists. Training on your own data works without it.
+
+Built and tested on Windows 11 with Python 3.13. The fast simulator uses the C# compiler that is part of Windows. With [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) unpacked in `tools/llvm-mingw`, the full chip runs faster.
+
+## Play and try
 
 ```powershell
-python sillu.py example
-python sillu.py train my_data/shapes
-python sillu.py ask shapes my_data/shapes/circle/001.png
+python play.py run light
+python play.py bricks light
+python tell_story.py "Lily found a magic drum"
+python tell_story.py "Tom had" "Lily saw" "A dog" "The sun"
+python run_t2.py
+python draw_3d.py
 ```
 
-This makes practice pictures of circles, squares and triangles, trains the chip on them, and asks it about one picture. It should say `circle`.
+- In SILLU RUN, use the arrows, space to start, and **P** to let the chip's AI play.
+- Leave out `light` for the full 800x600 chip. The first start takes a minute or two, because the circuits are translated first.
+- The stories download a model (61 MB) the first time, and `run_t2.py` downloads handwriting pictures (12 MB).
+
+Count and check for yourself:
+
+```powershell
+python measure_sleep.py
+python measure_power.py
+python -m unittest discover -s tests
+```
+
+All tests together take more than half an hour on a normal PC.
 
 ## Train it on your own data
-
-### Pictures
 
 Make one folder for each answer, and put pictures in them:
 
@@ -61,73 +124,29 @@ my_data/leaves/
 ```powershell
 python sillu.py train my_data/leaves
 python sillu.py ask leaves new_photo.jpg
+python sillu.py build leaves
 ```
 
-For the best results, crop close, with the thing in the middle. Pictures become 20x20 grey pixels. Add `--colour` when colour matters, or `--side 28` for more detail.
-
-### Numbers from sensors
-
-Make a `.csv` table (Excel can save one). The first line has the column names, and the last column has the answer:
-
-```text
-shake,noise,heat,power,answer
-2.1,60.3,44.0,5.1,healthy
-4.6,75.2,63.5,5.9,worn bearing
-```
-
-```powershell
-python sillu.py train my_data/motor.csv
-python sillu.py ask motor new_readings.csv
-```
-
-### Get the best from it
-
+- The last line makes the Verilog files for your own small chip (the T1 design), in `my_chips/leaves/verilog`.
+- It also learns from sensor readings in a `.csv` table: column names in the first line, the answer in the last column.
 - Use hundreds of examples for each answer. The minimum is 10.
-- It tests itself on examples it has never seen, and shows you the score.
-- For the fairest score, test with photos from another day or place: `--test my_data/leaves_later`
+- No data of your own yet? `python sillu.py example` makes practice pictures.
 - Your data stays on your PC. Nothing is uploaded.
 
-## Get the chip files
+## Look inside
 
-This makes the Verilog files for the chip you trained, and checks that the Verilog chip and the Python chip give the same answers:
-
-```powershell
-python sillu.py build shapes
-python sillu.py build shapes --fpga
-```
-
-The files are saved in `my_chips/shapes/verilog`. `--fpga` also checks that the chip fits on a small FPGA (a chip you can rewire), the Lattice ECP5-25F.
-
-This step needs the free [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases), about 2 GB. Unpack it so that `tools/oss-cad-suite/bin` exists. Training works without it.
-
-## Ideas to try
-
-- Spot a failing motor or pump from its shaking and heat
-- Sort seeds, leaves or fruit
-- Recognise hand movements from a motion sensor
-- Read the numbers on old meters and counters
-- Read hand-drawn symbols or letters
-
-## More things to run
-
-```powershell
-python run_digits.py
-python run_soc.py
-python write_stories.py "Lily found a magic drum"
-python -m unittest discover -s tests
-```
-
-- The first two download handwriting pictures (12 MB), and the third downloads a story model (61 MB).
-- `run_soc.py` needs OSS CAD Suite.
-- The water meter programs need photos that are not included. [METER.md](METER.md) says where they come from. They also need `python -m pip install pyarrow`.
-
-Built and tested on Windows with Python 3.13.
-
-How the chip works inside, the full comparisons, and the limits: [CHIP.md](CHIP.md)
+- `hardware/soc_t2.v`: the whole chip. T2 was its working name, so some files are still called that.
+- `hardware/fast_processor.v`: the processor
+- `hardware/fast_engine.v`, `flow.v`, `helper.v`: the AI engine, smart fetching, and the extra maths for language
+- `hardware/graphics/`: the 3D graphics part
+- `hardware/screen.v`, `sound.v`, `flash.v`, `ram.v`: the parts that talk to the world outside
+- `games/`: the games, in Pocket Python
+- `hardware/turbo.py`: the fast simulator
+- [CHIP.md](CHIP.md) and [METER.md](METER.md): the first chip, T1, and its water meter reader
 
 ## What comes next
 
-T1 is the first version, a working design in simulation. Next steps are trying it on a real FPGA board and reading more kinds of meters.
+Sillu Neo is a complete design, running in simulation. Next come bigger AI models, and one day a real board.
 
 ## Licence
 
@@ -140,4 +159,4 @@ T1 is the first version, a working design in simulation. Next steps are trying i
 - Water meter photos: *badger model 55 water-meter drum digits dataset*, Three, 2026 (CC BY 4.0), cropped and shrunk by us: https://huggingface.co/datasets/S3CUR/badger-55-watermeter
 - PicoRV32, used only to check and compare our own processor: by Claire Xenia Wolf (ISC licence, in `hardware/others/picorv32.v`), commit `ef203c2`
 
-RISC-V is an open standard. The ideas inside (a grid of calculators, 8-bit weights) are well known. The design and code that join them were written for this project, with help from Claude, an AI assistant.
+RISC-V is an open standard, and many ideas inside (painters side by side, 8-bit weights, parts that sleep) are well known. The design and code that join them were written for this project, with help from Claude, an AI assistant.

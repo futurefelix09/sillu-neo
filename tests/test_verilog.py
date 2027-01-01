@@ -54,11 +54,11 @@ def random_program(rng, n, size):
 
 @unittest.skipUnless(TOOLS.exists(), "needs OSS CAD Suite")
 class VerilogTests(unittest.TestCase):
-    def compare(self, chip, program, data):
+    def compare(self, chip, program, data, position=0):
         machine = Machine(chip.n, bytes_per_tick=chip.n, memory_bytes=chip.memory_bytes)
         machine.write(0, data)
-        report = machine.run(program)
-        answer, ticks, error = chip.run(program, data)
+        report = machine.run(program, position=position)
+        answer, ticks, error = chip.run(program, data, position)
         self.assertFalse(error)
         np.testing.assert_array_equal(answer, machine.data)
         self.assertEqual(ticks, report.total_ticks)
@@ -92,6 +92,36 @@ class VerilogTests(unittest.TestCase):
             with ThreadPoolExecutor(3) as pool:
                 list(pool.map(lambda job: self.compare(chip, *job), jobs))
 
+    def test_loops_with_any_number(self):
+        """The ticks show how often it went around: with 1, 0 or less it must not jump."""
+        chip = VerilogChip(4, 512, 64)
+        for a, b in ((5, 1), (1, 6), (0, 3), (-2, 2), (4, -3), (2, 0)):
+            self.compare(chip, assemble(f"""
+                SET r0, {a}
+                SET r3, {b}
+                SWAP r3
+                one: LOOP r0, one
+                two: LOOP r3, two
+                SET r2, {a}
+                three: LOOP r2, three
+                SET r2, {b - 9}
+                ADD r2, 9
+                four: LOOP r2, four
+                five: LOOP r5, five
+                six: LOOP r7, six
+                STOP""".replace(": ", ":\n")), np.zeros(512, dtype=np.uint8), position=b + 3)
+
+    def test_rounding_at_the_edges(self):
+        """SAVE8 around the numbers where the answer becomes 127, with every shift."""
+        numbers, lines = [], []
+        for shift in range(32):
+            edge = (255 << shift) >> 1
+            numbers += [min(v, 2**31 - 1) for v in (edge - 1, edge, edge + 1)] + [-1 - shift]
+            lines += [f"SHIFT {shift}", f"SET r1, {shift * 16}", "BIAS r1",
+                      f"SET r2, {512 + shift * 16}", "SAVE8 r2, 4"]
+        data = np.concatenate([np.array(numbers, dtype="<i4").view(np.uint8), np.zeros(512, np.uint8)])
+        self.compare(VerilogChip(4, 1024, 256), assemble("\n".join([*lines, "STOP"])), data)
+
     def test_small_ai_model(self):
         rng = np.random.default_rng(3)
         layers = [(rng.standard_normal((a, b)), rng.standard_normal(b))
@@ -113,6 +143,8 @@ class VerilogTests(unittest.TestCase):
                      "SET r1, -4\nLOADA r1, 4\nSTOP",    # before the start
                      "SET r1, 2\nSAVE r1, 16\nSTOP",     # not on a word
                      "SET r1, 504\nSAVE8 r1, 8\nSTOP",   # runs past the end
+                     "SET r1, -4\nSAVE r1, 16\nSTOP",    # only the first word is before it
+                     "SET r1, -4\nSAVE8 r1, 4\nSTOP",
                      "ONE r1, 0\nSTOP", "ONE r1, 6\nSTOP",  # not whole words
                      "SET r2, 500\nONE r1, 16\nSTOP",   # B runs past the end
                      "STREAM 16\nSTOP",                  # not in the small chip

@@ -1,6 +1,6 @@
 # Inside Sillu-T1
 
-The technical details. Start with the [README](README.md).
+The technical details of our first chip, which is still part of this project. For Sillu Neo, start with the [README](README.md).
 
 ## The files
 
